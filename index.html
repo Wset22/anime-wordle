@@ -80,7 +80,17 @@ h1 {
   background: var(--accent); color: #fff; font: 700 1rem "Zen Maru Gothic", system-ui, sans-serif;
   cursor: pointer;
 }
-.stats { color: var(--muted); margin-top: 12px; }
+/* Stats bar: four boxes showing Played / Wins / Streak / Best */
+.stats { display: flex; gap: 8px; margin-top: 16px; }
+.stat {
+  background: var(--panel); border-radius: 12px; padding: 8px 12px;
+  min-width: 68px; text-align: center;
+}
+.stat b { display: block; font-size: 1.4rem; }
+.stat span { color: var(--muted); font-size: .75rem; }
+.stat.hot { outline: 2px solid var(--present); }   /* glows while a streak is going */
+@keyframes pop { 50% { transform: scale(1.15); } }
+.stat.pop { animation: pop .4s ease; }              /* little bounce on a new best */
 </style>
 </head>
 <body>
@@ -91,7 +101,12 @@ h1 {
 <div id="message" role="status"></div>
 <div id="keyboard"></div>
 <button class="btn" id="newGame">New character</button>
-<div class="stats" id="stats"></div>
+<div class="stats" aria-label="Your stats">
+  <div class="stat"><b id="statPlayed">0</b><span>Played</span></div>
+  <div class="stat"><b id="statWins">0</b><span>Wins</span></div>
+  <div class="stat" id="streakBox"><b id="statStreak">0</b><span>🔥 Streak</span></div>
+  <div class="stat" id="bestBox"><b id="statBest">0</b><span>Best</span></div>
+</div>
 
 <script>
 /* ---------- 1. DATA: add your own characters here! ----------
@@ -135,8 +150,36 @@ let secret = "";        // the hidden name
 let guesses = [];       // list of finished guesses
 let current = "";       // the guess being typed
 let gameOver = false;
-let wins = 0, played = 0;
 let keyColors = {};     // letter -> "correct" | "present" | "absent"
+
+/* ---------- 2b. STATS: saved in the browser so they survive a refresh ---------- */
+const STATS_KEY = "animeNameGuessStats";
+let stats = loadStats();   // { played, wins, streak, best }
+
+function loadStats() {
+  const blank = { played: 0, wins: 0, streak: 0, best: 0 };
+  try {
+    const saved = JSON.parse(localStorage.getItem(STATS_KEY));
+    return saved ? { ...blank, ...saved } : blank;
+  } catch (e) {
+    return blank;          // private window or blocked storage: start fresh
+  }
+}
+
+function saveStats() {
+  try { localStorage.setItem(STATS_KEY, JSON.stringify(stats)); } catch (e) {}
+}
+
+function drawStats(newBest) {
+  document.getElementById("statPlayed").textContent = stats.played;
+  document.getElementById("statWins").textContent = stats.wins;
+  document.getElementById("statStreak").textContent = stats.streak;
+  document.getElementById("statBest").textContent = stats.best;
+  document.getElementById("streakBox").classList.toggle("hot", stats.streak > 0);
+  const bestBox = document.getElementById("bestBox");
+  bestBox.classList.remove("pop");
+  if (newBest) { void bestBox.offsetWidth; bestBox.classList.add("pop"); } // restart animation
+}
 
 const boardEl = document.getElementById("board");
 const keyboardEl = document.getElementById("keyboard");
@@ -238,14 +281,24 @@ function submitGuess() {
 
 function endGame(won) {
   gameOver = true;
-  played++;
+  stats.played++;
+  let newBest = false;
   if (won) {
-    wins++;
-    say("You got it! " + secret + " in " + guesses.length + " tries.");
+    stats.wins++;
+    stats.streak++;                          // one more win in a row
+    if (stats.streak > stats.best) { stats.best = stats.streak; newBest = true; }
+    const n = guesses.length;
+    let msg = "You got it! " + secret + " in " + n + (n === 1 ? " try." : " tries.");
+    if (stats.streak > 1) msg += " 🔥 " + stats.streak + " in a row!";
+    if (newBest && stats.streak > 1) msg += " New best!";
+    say(msg);
   } else {
-    say("Out of tries. It was " + secret + ".");
+    if (stats.streak > 1) say("Out of tries. It was " + secret + ". Your " + stats.streak + "-win streak ends.");
+    else say("Out of tries. It was " + secret + ".");
+    stats.streak = 0;                        // a loss resets the streak
   }
-  document.getElementById("stats").textContent = "Wins: " + wins + " / " + played;
+  saveStats();
+  drawStats(newBest);
 }
 
 /* ---------- 6. NEW GAME ---------- */
@@ -264,6 +317,7 @@ document.addEventListener("keydown", (e) => {
   handleKey(e.key);
 });
 document.getElementById("newGame").onclick = newGame;
+drawStats(false);
 newGame();
 </script>
 </body>
